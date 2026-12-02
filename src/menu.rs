@@ -86,6 +86,11 @@ pub fn cover_theme(cover: &Path) -> String {
     COVER_THEME.replace("%s", &path)
 }
 
+// Indica si notify-send no se pudo lanzar y hay que usar rofi -e.
+pub fn notify_requires_fallback(result: &std::io::Result<()>) -> bool {
+    result.is_err()
+}
+
 // Construye el comando notify-send para un aviso sin colores.
 pub fn notify_command(message: &str) -> Vec<String> {
     vec![
@@ -124,6 +129,7 @@ impl Menu for RofiMenu {
             .args(&cmd[1..])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .ok()?;
         {
@@ -161,13 +167,14 @@ impl Menu for RofiMenu {
         }
         let clean = strip_ansi(message);
         let cmd = notify_command(&clean);
-        let sent = Command::new(&cmd[0])
-            .args(&cmd[1..])
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false);
-        if !sent {
-            let _ = Command::new("rofi").arg("-e").arg(&clean).status();
+        let outcome = Command::new(&cmd[0]).args(&cmd[1..]).output().map(|_| ());
+        if notify_requires_fallback(&outcome) {
+            let _ = Command::new("rofi")
+                .arg("-e")
+                .arg(&clean)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
         }
     }
 }

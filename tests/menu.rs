@@ -1,7 +1,8 @@
 use anicli_es::cache::cache_filename;
 use anicli_es::cli::{use_rofi, Cli};
 use anicli_es::menu::{
-    build_rofi_input, cover_theme, notify_command, parse_rofi_index, rofi_command, strip_ansi,
+    build_rofi_input, cover_theme, notify_command, notify_requires_fallback, parse_rofi_index,
+    rofi_command, strip_ansi,
 };
 use anicli_es::player::mpv_command;
 use std::path::Path;
@@ -41,6 +42,14 @@ fn parse_rofi_index_handles_real_output() {
     assert_eq!(parse_rofi_index("0\n"), Some(0));
     assert_eq!(parse_rofi_index("\n"), None);
     assert_eq!(parse_rofi_index("abc"), None);
+}
+
+#[test]
+fn notify_fallback_only_when_notify_send_is_missing() {
+    assert!(!notify_requires_fallback(&Ok(())));
+    assert!(notify_requires_fallback(&Err(std::io::Error::other(
+        "notify-send not found"
+    ))));
 }
 
 #[test]

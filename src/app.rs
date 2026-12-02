@@ -94,13 +94,22 @@ impl<M: Menu> AniCli<M> {
             }
 
             let icons = self.use_icons.then(|| {
-                let mut icons: Vec<Option<String>> = results
-                    .iter()
-                    .map(|anime| {
-                        cache::get_cached_image(&anime.img)
-                            .map(|path| path.to_string_lossy().into_owned())
-                    })
-                    .collect();
+                let mut icons: Vec<Option<String>> = Vec::with_capacity(results.len() + 1);
+                for chunk in results.chunks(8) {
+                    std::thread::scope(|scope| {
+                        let handles: Vec<_> = chunk
+                            .iter()
+                            .map(|anime| scope.spawn(|| cache::get_cached_image(&anime.img)))
+                            .collect();
+                        icons.extend(handles.into_iter().map(|handle| {
+                            handle
+                                .join()
+                                .ok()
+                                .flatten()
+                                .map(|path| path.to_string_lossy().into_owned())
+                        }));
+                    });
+                }
                 icons.push(None);
                 icons
             });
