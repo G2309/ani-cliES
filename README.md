@@ -1,6 +1,6 @@
 # anicli-es v2
 
-Cliente para ver anime desde terminal o rofi. Reescritura en Rust de la v1 en Python.
+Cliente para ver anime desde terminal o rofi, escrito en Rust.
 
 ## Uso
 
@@ -20,5 +20,4 @@ nix develop
 nix build
 ```
 
-`nix build` también corre `cargo test`. Mientras el esqueleto esté incompleto, los
-tests fallan con `not yet implemented` hasta reemplazar cada `todo!()`.
+`nix build` compila el binario y corre `cargo test`.
