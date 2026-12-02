@@ -148,12 +148,15 @@ impl Menu for RofiMenu {
     // Pide texto con rofi -dmenu; el stdin se pasa vacío para que no lea la terminal.
     fn input_text(&self, prompt: &str) -> Option<String> {
         let cmd = rofi_command(prompt, self.theme.as_deref(), &[]);
-        let output = Command::new(&cmd[0])
+        let mut child = Command::new(&cmd[0])
             .args(&cmd[1..])
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .output()
+            .stderr(Stdio::piped())
+            .spawn()
             .ok()?;
+        drop(child.stdin.take());
+        let output = child.wait_with_output().ok()?;
         if !output.status.success() {
             return None;
         }
