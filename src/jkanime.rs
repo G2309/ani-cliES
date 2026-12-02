@@ -6,7 +6,7 @@ use regex::Regex;
 use scraper::{Html, Selector};
 use std::collections::HashMap;
 
-use crate::http::{client, fetch};
+use crate::http::fetch;
 use crate::model::{
     Anime, Episode, RemoteServer, Server, BASE_URL, EXCLUDED_SERVERS, SERVER_PRIORITY,
 };
@@ -22,71 +22,124 @@ const QUERY_ENCODE_SET: &AsciiSet = &CONTROLS
     .add(b'%');
 
 // Construye la URL de búsqueda con el query percent-encoded (los espacios van como %20).
-// search_url("naruto") -> "https://jkanime.net/buscar/naruto/"
-// search_url("One Piece") -> "https://jkanime.net/buscar/One%20Piece/"
-// search_url("a&b") -> "https://jkanime.net/buscar/a%26b/"
-// search_url("") -> "https://jkanime.net/buscar//"
-// Reutiliza BASE_URL, QUERY_ENCODE_SET y utf8_percent_encode().to_string().
 pub fn search_url(query: &str) -> String {
-    todo!()
+    format!(
+        "{BASE_URL}/buscar/{}/",
+        utf8_percent_encode(query, QUERY_ENCODE_SET)
+    )
 }
 
 // Extrae los animes de la página de búsqueda, en el orden del documento.
-// parse_search(r#"<div class="anime__item"><div class="anime__item__text"><h5><a href="https://jkanime.net/naruto/">Naruto</a></h5></div><div data-setbg="https://jkanime.net/n.jpg"></div></div>"#) -> vec![Anime { title: "Naruto", url: "https://jkanime.net/naruto/", img: "https://jkanime.net/n.jpg" }]
-// el mismo HTML sin el div data-setbg -> img == ""
-// dos div class="anime__item" -> vector de 2 Anime en orden
-// parse_search("") -> vec![]
-// Reutiliza Html::parse_document, Selector::parse(".anime__item"), ".anime__item__text h5 a" y "[data-setbg]", con attr("href"), attr("data-setbg") y text().collect::<String>().trim().
 pub fn parse_search(html: &str) -> Vec<Anime> {
-    todo!()
+    let document = Html::parse_document(html);
+    let items = Selector::parse(".anime__item").unwrap();
+    let titles = Selector::parse(".anime__item__text h5 a").unwrap();
+    let covers = Selector::parse("[data-setbg]").unwrap();
+
+    document
+        .select(&items)
+        .filter_map(|item| {
+            let link = item.select(&titles).next()?;
+            let title = link.text().collect::<String>().trim().to_string();
+            let url = link.value().attr("href")?.to_string();
+            let img = item
+                .select(&covers)
+                .next()
+                .and_then(|cover| cover.value().attr("data-setbg"))
+                .unwrap_or("")
+                .to_string();
+            Some(Anime { title, url, img })
+        })
+        .collect()
 }
 
 // Saca el número total de episodios: enlace "Ultimo episodio" (#uep) o "Episodios: N".
-// parse_episode_count(r#"<a href="https://jkanime.net/naruto/220/" id="uep">Ultimo episodio</a>"#) -> 220
-// parse_episode_count("<span>Episodios:</span> 24") -> 24
-// parse_episode_count("<span>Episodios:</span>\n 12") -> 12
-// parse_episode_count("<html></html>") -> 0
-// Reutiliza Regex::new(r#"href="[^"]*/(\d+)/"\s+id="uep""#) y Regex::new(r"<span>Episodios:</span>\s*(\d+)"); el enlace #uep tiene prioridad.
 pub fn parse_episode_count(html: &str) -> usize {
-    todo!()
+    let last = Regex::new(r#"href="[^"]*/(\d+)/"\s+id="uep""#).unwrap();
+    let total = Regex::new(r"<span>Episodios:</span>\s*(\d+)").unwrap();
+    last.captures(html)
+        .or_else(|| total.captures(html))
+        .and_then(|caps| caps.get(1)?.as_str().parse().ok())
+        .unwrap_or(0)
 }
 
 // Genera los episodios 1..=N con la URL ya formada, quitando la barra final del anime.
-// episode_urls("https://jkanime.net/naruto/", 2) -> [Episode { num: 1, url: "https://jkanime.net/naruto/1/" }, Episode { num: 2, url: "https://jkanime.net/naruto/2/" }]
-// episode_urls("https://jkanime.net/naruto", 1) -> [Episode { num: 1, url: "https://jkanime.net/naruto/1/" }]
-// episode_urls("https://jkanime.net/naruto/", 0) -> vec![]
-// Reutiliza Episode y anime_url.trim_end_matches('/'); los números empiezan en 1.
 pub fn episode_urls(anime_url: &str, total: usize) -> Vec<Episode> {
-    todo!()
+    let base = anime_url.trim_end_matches('/');
+    (1..=total)
+        .map(|num| Episode {
+            num,
+            url: format!("{base}/{num}/"),
+        })
+        .collect()
 }
 
 // Extrae el mapa data-id -> src de los reproductores propios de jkanime.
-// parse_iframe_sources(r#"video[0] = '<iframe src="https://jkanime.net/jkplayer/abc" width="100%"';"#) -> {"0": "https://jkanime.net/jkplayer/abc"}
-// con video[0] y video[1] -> HashMap con 2 entradas
-// parse_iframe_sources("sin reproductores") -> {}
-// Reutiliza Regex::new(r#"video\[(\d+)\] = '<iframe[^>]*src="([^"]+)""#), captures_iter y caps.get(1)/caps.get(2).
 pub fn parse_iframe_sources(html: &str) -> HashMap<String, String> {
-    todo!()
+    let re = Regex::new(r#"video\[(\d+)\] = '<iframe[^>]*?src="([^"]+)""#).unwrap();
+    re.captures_iter(html)
+        .filter_map(|caps| {
+            Some((
+                caps.get(1)?.as_str().to_string(),
+                caps.get(2)?.as_str().to_string(),
+            ))
+        })
+        .collect()
 }
 
 // Convierte los enlaces a.servers.btn-show en servidores, numerando los nombres repetidos.
-// parse_embedded_servers(r#"video[0] = '<iframe src="https://jkanime.net/jkplayer/abc"'; <a class="servers btn-show" data-id="0">Desu</a>"#) -> [Server { name: "Desu", url: "https://jkanime.net/jkplayer/abc" }]
-// con dos <a ... data-id="0">Desu</a> -> ["Desu", "Desu 2"]
-// con data-id="9" y sin video[9] -> vec![] (ese enlace se omite)
-// parse_embedded_servers("") -> vec![]
-// Reutiliza parse_iframe_sources, Html::parse_document, Selector::parse("a.servers.btn-show"), attr("data-id") y text().collect::<String>().trim(); el sufijo es " {n+1}" contando los nombres base ya añadidos.
 pub fn parse_embedded_servers(html: &str) -> Vec<Server> {
-    todo!()
+    let sources = parse_iframe_sources(html);
+    let document = Html::parse_document(html);
+    let links = Selector::parse("a.servers.btn-show").unwrap();
+    let mut servers = Vec::new();
+
+    for link in document.select(&links) {
+        let Some(id) = link.value().attr("data-id") else {
+            continue;
+        };
+        let Some(url) = sources.get(id) else { continue };
+        let name = link.text().collect::<String>().trim().to_string();
+        let duplicates = servers
+            .iter()
+            .filter(|server: &&Server| server.name.split(' ').next() == Some(name.as_str()))
+            .count();
+        servers.push(Server {
+            name: if duplicates == 0 {
+                name
+            } else {
+                format!("{name} {}", duplicates + 1)
+            },
+            url: url.clone(),
+        });
+    }
+    servers
 }
 
 // Decodifica "var servers = [...]" con el campo remote en base64.
-// parse_remote_servers(r#"var servers = [{"server":"Mp4upload","remote":"aHR0cHM6Ly9leGFtcGxlLmNvbS92Lm1wNA=="}];"#) -> [Server { name: "Mp4upload", url: "https://example.com/v.mp4" }]
-// remote con espacios al final ("...==  ") -> se decodifica y se aplica trim()
-// remote "!!!" (base64 inválido) o JSON inválido -> esa entrada se omite / vec![]
-// sin "var servers" -> vec![]
-// Reutiliza Regex::new(r"var servers = (\[.*?\]);"), serde_json::from_str::<Vec<RemoteServer>>, STANDARD.decode, String::from_utf8 y .trim().
 pub fn parse_remote_servers(html: &str) -> Vec<Server> {
-    todo!()
+    let re = Regex::new(r"var servers = (\[.*?\]);").unwrap();
+    let Some(caps) = re.captures(html) else {
+        return Vec::new();
+    };
+    let Some(json) = caps.get(1) else {
+        return Vec::new();
+    };
+    let Ok(entries) = serde_json::from_str::<Vec<RemoteServer>>(json.as_str()) else {
+        return Vec::new();
+    };
+
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let bytes = STANDARD.decode(entry.remote.trim()).ok()?;
+            let url = String::from_utf8(bytes).ok()?.trim().to_string();
+            Some(Server {
+                name: entry.server.clone(),
+                url,
+            })
+        })
+        .collect()
 }
 
 pub fn parse_servers(html: &str) -> Vec<Server> {
@@ -96,30 +149,29 @@ pub fn parse_servers(html: &str) -> Vec<Server> {
 }
 
 // Extrae la URL directa (m3u8/mp4) del HTML del reproductor jkplayer.
-// parse_video_url(r#"url: 'https://cdn.example.com/master.m3u8',"#) -> Some("https://cdn.example.com/master.m3u8")
-// parse_video_url(r#"<source src='https://cdn.example.com/v.mp4'>"#) -> Some("https://cdn.example.com/v.mp4")
-// parse_video_url("<html></html>") -> None
-// Reutiliza Regex::new(r"(?:url:|source src=)\s*'(https?://[^']+)'") y caps.get(1).
 pub fn parse_video_url(html: &str) -> Option<String> {
-    todo!()
+    let re = Regex::new(r"(?:url:|source src=)\s*'(https?://[^']+)'").unwrap();
+    re.captures(html)?
+        .get(1)
+        .map(|matched| matched.as_str().to_string())
 }
 
 // Devuelve la URL reproducible: los embeds externos van directo a mpv/yt-dlp, los jkplayer se resuelven con un GET.
-// video_url_for(&Server { name: "Okru", url: "https://ok.ru/video/1" }) -> Ok(Some("https://ok.ru/video/1"))
-// jkplayer + fetch que devuelve "url: 'https://cdn/master.m3u8'" -> Ok(Some("https://cdn/master.m3u8"))
-// jkplayer + HTML sin url -> Ok(None)
-// jkplayer + error de red -> Err
-// Reutiliza http::fetch, parse_video_url y server.url.contains("/jkplayer/"); los embeds externos NO se descargan.
 pub fn video_url_for(server: &Server) -> Result<Option<String>> {
-    todo!()
+    if !server.url.contains("/jkplayer/") {
+        return Ok(Some(server.url.clone()));
+    }
+    Ok(parse_video_url(&fetch(&server.url)?))
 }
 
 // Ordena por preferencia, excluye los servidores de descarga y conserva el orden relativo de los desconocidos.
-// sort_servers(vec![s("Mega"), s("Mp4upload"), s("Desu"), s("Okru")]) -> ["Desu", "Mp4upload", "Okru"]
-// sort_servers(vec![s("Magi"), s("Desu")]) -> ["Desu", "Magi"]
-// sort_servers(vec![s("Mediafire"), s("1Fichier")]) -> []
-// sort_servers(vec![]) -> []
-// Donde s(n) = Server { name: n.into(), url: String::new() }. Reutiliza SERVER_PRIORITY, EXCLUDED_SERVERS y sort_by_key con position().unwrap_or(SERVER_PRIORITY.len()).
-pub fn sort_servers(servers: Vec<Server>) -> Vec<Server> {
-    todo!()
+pub fn sort_servers(mut servers: Vec<Server>) -> Vec<Server> {
+    servers.retain(|server| !EXCLUDED_SERVERS.contains(&server.name.as_str()));
+    servers.sort_by_key(|server| {
+        SERVER_PRIORITY
+            .iter()
+            .position(|name| *name == server.name.as_str())
+            .unwrap_or(SERVER_PRIORITY.len())
+    });
+    servers
 }

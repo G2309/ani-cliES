@@ -21,13 +21,6 @@ pub struct Cli {
 }
 
 // Decide si se usa rofi según los flags y el entorno ya resuelto.
-// use_rofi(Cli { rofi: true, term: false, .. }, false, false) -> true
-// use_rofi(Cli { rofi: false, term: true, .. }, true, false) -> false
-// use_rofi(Cli { rofi: true, term: true, .. }, false, true) -> true (--rofi gana sobre --term)
-// use_rofi(sin flags, true, false) -> true (lanzado desde launcher, sin tty)
-// use_rofi(sin flags, true, true) -> false (terminal interactiva)
-// use_rofi(sin flags, false, false) -> false
-// Reutiliza los campos Cli::rofi y Cli::term; recibe is_rofi_available() e is_running_in_terminal() ya evaluados.
 pub fn use_rofi(args: &Cli, rofi_available: bool, in_terminal: bool) -> bool {
-    todo!()
+    args.rofi || (!args.term && !in_terminal && rofi_available)
 }

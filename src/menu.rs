@@ -36,67 +36,69 @@ pub fn is_rofi_available() -> bool {
 }
 
 // Quita los códigos de color ANSI antes de mostrar un mensaje en una notificación.
-// strip_ansi("\x1b[94mBuscando: naruto\x1b[0m") -> "Buscando: naruto"
-// strip_ansi("Sin colores") -> "Sin colores"
-// strip_ansi("") -> ""
-// Reutiliza Regex::new(r"\x1b\[\d+m") y replace_all().
 pub fn strip_ansi(message: &str) -> String {
-    todo!()
+    Regex::new(r"\x1b\[\d+m")
+        .unwrap()
+        .replace_all(message, "")
+        .into_owned()
 }
 
 // Convierte la salida real de `rofi -dmenu -format i` en un índice.
-// parse_rofi_index("3\n") -> Some(3)
-// parse_rofi_index("0\n") -> Some(0)
-// parse_rofi_index("\n") -> None
-// parse_rofi_index("abc") -> None (cancelado o salida inesperada)
-// Reutiliza str::trim() y str::parse::<usize>().ok(); nunca usa unwrap sobre la salida de rofi.
 pub fn parse_rofi_index(stdout: &str) -> Option<usize> {
-    todo!()
+    stdout.trim().parse().ok()
 }
 
 // Construye la entrada que se pasa por stdin a rofi, con el formato real de iconos.
-// build_rofi_input(&["Naruto", "Salir"], Some(&[Some("/tmp/a.jpg"), None])) -> "Naruto\0icon\x1f/tmp/a.jpg\nSalir\n"
-// con icons de longitud distinta a options -> "Naruto\nSalir\n" (sin iconos)
-// con Some(&[None, None]) -> "Naruto\nSalir\n"
-// build_rofi_input(&[], None) -> ""
-// Reutiliza los literales "\0icon\x1f" y "\n", y la comprobación icons.len() == options.len().
 pub fn build_rofi_input(options: &[String], icons: Option<&[Option<String>]>) -> String {
-    todo!()
+    match icons.filter(|icons| icons.len() == options.len()) {
+        Some(icons) => options
+            .iter()
+            .zip(icons)
+            .map(|(option, icon)| match icon {
+                Some(path) => format!("{option}\0icon\x1f{path}\n"),
+                None => format!("{option}\n"),
+            })
+            .collect(),
+        None => options.iter().map(|option| format!("{option}\n")).collect(),
+    }
 }
 
 // Arma el comando rofi; extra son argumentos ya construidos por el llamador.
-// rofi_command("Selecciona:", None, &["-format", "i"]) -> ["rofi", "-dmenu", "-i", "-p", "Selecciona:", "-format", "i"]
-// rofi_command("Buscar anime:", Some("/tema.rasi"), &[]) -> ["rofi", "-dmenu", "-i", "-p", "Buscar anime:", "-theme", "/tema.rasi"]
-// rofi_command("", None, &[]) -> ["rofi", "-dmenu", "-i", "-p", ""]
-// Reutiliza el orden de la v1: -dmenu, -i, -p <prompt>, luego -theme y luego extra.
 pub fn rofi_command(prompt: &str, theme: Option<&str>, extra: &[String]) -> Vec<String> {
-    todo!()
+    let mut cmd = vec![
+        "rofi".into(),
+        "-dmenu".into(),
+        "-i".into(),
+        "-p".into(),
+        prompt.into(),
+    ];
+    if let Some(theme) = theme {
+        cmd.push("-theme".into());
+        cmd.push(theme.into());
+    }
+    cmd.extend(extra.iter().cloned());
+    cmd
 }
 
 // Sustituye %s en COVER_THEME por la ruta de la portada.
-// cover_theme(Path::new("/tmp/a.jpg")) -> COVER_THEME con 'background-image: url("/tmp/a.jpg", height);'
-// cover_theme(Path::new("")) -> url("", height)
-// Reutiliza COVER_THEME y str::replace("%s", ...); la ruta se pasa tal cual, sin comillas extra.
 pub fn cover_theme(cover: &Path) -> String {
-    todo!()
+    let path = cover.to_string_lossy();
+    COVER_THEME.replace("%s", &path)
 }
 
 // Construye el comando notify-send para un aviso sin colores.
-// notify_command("Error en busqueda") -> ["notify-send", "-a", "anicli-es", "anicli-es", "Error en busqueda"]
-// notify_command("\x1b[91mError\x1b[0m") -> [..., "Error"]
-// notify_command("") -> [..., ""]
-// Reutiliza strip_ansi; el fallback a `rofi -e` lo hace RofiMenu::notify, no esta función.
 pub fn notify_command(message: &str) -> Vec<String> {
-    todo!()
+    vec![
+        "notify-send".into(),
+        "-a".into(),
+        "anicli-es".into(),
+        "anicli-es".into(),
+        strip_ansi(message),
+    ]
 }
 
 impl Menu for RofiMenu {
     // Muestra el menú en rofi y devuelve el índice elegido; la salida real de `rofi -dmenu -format i` es "3\n".
-    // select(&["Naruto", "Salir"], ...) con stdout "0\n" -> Some(0)
-    // con stdout "1\n" -> Some(1)
-    // con stdout "\n" o returncode 1 (Esc) -> None
-    // con options vacío -> None, sin llegar a ejecutar rofi
-    // Reutiliza rofi_command, build_rofi_input, cover_theme, parse_rofi_index y Command con Stdio::piped() y write_all() al stdin.
     fn select(
         &self,
         options: &[String],
@@ -104,34 +106,74 @@ impl Menu for RofiMenu {
         icons: Option<&[Option<String>]>,
         cover: Option<&Path>,
     ) -> Option<usize> {
-        todo!()
+        if options.is_empty() {
+            return None;
+        }
+
+        let mut extra = vec!["-format".to_string(), "i".to_string()];
+        if let Some(cover) = cover {
+            extra.push("-theme-str".to_string());
+            extra.push(cover_theme(cover));
+        }
+        if icons.is_some() {
+            extra.push("-show-icons".to_string());
+        }
+
+        let cmd = rofi_command(prompt, self.theme.as_deref(), &extra);
+        let mut child = Command::new(&cmd[0])
+            .args(&cmd[1..])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .ok()?;
+        {
+            let mut stdin = child.stdin.take()?;
+            stdin
+                .write_all(build_rofi_input(options, icons).as_bytes())
+                .ok()?;
+        }
+        let output = child.wait_with_output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        parse_rofi_index(&String::from_utf8_lossy(&output.stdout))
     }
 
     // Pide texto con rofi -dmenu; el stdin se pasa vacío para que no lea la terminal.
-    // input_text("Buscar anime: ") con stdout "naruto\n" -> Some("naruto")
-    // con stdout "\n" -> Some("") (el llamador lo trata como salida)
-    // con returncode 1 (Esc) -> None
-    // Reutiliza rofi_command, Command con input="" como stdin y String::trim().
     fn input_text(&self, prompt: &str) -> Option<String> {
-        todo!()
+        let cmd = rofi_command(prompt, self.theme.as_deref(), &[]);
+        let output = Command::new(&cmd[0])
+            .args(&cmd[1..])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
     // Notifica sólo los avisos (wait=true); el progreso no notifica.
-    // notify("Reproduciendo...", wait=false) -> no ejecuta ningún comando
-    // notify("\x1b[91mError\x1b[0m", wait=true) -> ejecuta notify_command("Error")
-    // si notify-send falla -> ejecuta ["rofi", "-e", "Error"]
-    // Reutiliza notify_command, strip_ansi y Command::status().
     fn notify(&self, message: &str, wait: bool) {
-        todo!()
+        if !wait {
+            return;
+        }
+        let clean = strip_ansi(message);
+        let cmd = notify_command(&clean);
+        let sent = Command::new(&cmd[0])
+            .args(&cmd[1..])
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if !sent {
+            let _ = Command::new("rofi").arg("-e").arg(&clean).status();
+        }
     }
 }
 
 impl Menu for TerminalMenu {
     // Muestra un menú de flechas con dialoguer.
-    // select(["Naruto", "Salir"], ...) con Enter en la primera -> Some(0)
-    // Esc o Ctrl-C (interact_opt Err o None) -> None
-    // options vacío -> None
-    // Reutiliza Select::with_theme(&ColorfulTheme::default()), .with_prompt(prompt), .items(options), .default(0) y .interact_opt().ok().flatten().
     fn select(
         &self,
         options: &[String],
@@ -139,24 +181,32 @@ impl Menu for TerminalMenu {
         _icons: Option<&[Option<String>]>,
         _cover: Option<&Path>,
     ) -> Option<usize> {
-        todo!()
+        if options.is_empty() {
+            return None;
+        }
+        Select::with_theme(&ColorfulTheme::default())
+            .with_prompt(prompt)
+            .items(options)
+            .default(0)
+            .interact_opt()
+            .ok()
+            .flatten()
     }
 
     // Pide texto por la terminal.
-    // input_text("Buscar anime: ") con "naruto\n" -> Some("naruto")
-    // con "" -> Some("") (el llamador lo trata como salida)
-    // EOF o Ctrl-C (interact_text Err) -> None
-    // Reutiliza Input::<String>::with_theme(&ColorfulTheme::default()), .with_prompt(prompt) y .interact_text().ok().
     fn input_text(&self, prompt: &str) -> Option<String> {
-        todo!()
+        Input::<String>::with_theme(&ColorfulTheme::default())
+            .with_prompt(prompt)
+            .interact_text()
+            .ok()
     }
 
     // Imprime un mensaje y, si wait=true, espera Enter.
-    // notify("Buscando: naruto", false) -> imprime "Buscando: naruto" por stdout
-    // notify("Error", true) -> imprime y espera una línea de stdin
-    // notify("", false) -> imprime una línea vacía
-    // Reutiliza println!, std::io::stdin().read_line() cuando wait=true.
     fn notify(&self, message: &str, wait: bool) {
-        todo!()
+        println!("{message}");
+        if wait {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+        }
     }
 }

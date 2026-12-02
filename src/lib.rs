@@ -1,5 +1,3 @@
-#![allow(dead_code, unused_imports, unused_variables)]
-
 pub mod app;
 pub mod cache;
 pub mod cli;
@@ -16,11 +14,27 @@ use crate::cli::{use_rofi, Cli};
 use crate::menu::{is_rofi_available, is_running_in_terminal, RofiMenu, TerminalMenu};
 
 // Punto de entrada: elige el menú, construye AniCli y ejecuta el bucle principal.
-// run(Cli { query: None, rofi: false, term: false, theme: None }) en terminal -> usa TerminalMenu
-// run(Cli { rofi: true, .. }) sin rofi instalado -> Err("rofi no esta instalado")
-// run(Cli { rofi: true, theme: Some("/tema.rasi"), .. }) -> RofiMenu con ese tema
-// run(Cli { query: Some("naruto"), .. }) -> AniCli::run(Some("naruto"))
-// Reutiliza cli::use_rofi, menu::{is_rofi_available, is_running_in_terminal, RofiMenu, TerminalMenu} y app::AniCli; use_icons = use_rofi.
 pub fn run(cli: Cli) -> Result<()> {
-    todo!()
+    let rofi_available = is_rofi_available();
+    let in_terminal = is_running_in_terminal();
+
+    if use_rofi(&cli, rofi_available, in_terminal) {
+        if !rofi_available {
+            anyhow::bail!("rofi no esta instalado");
+        }
+        let menu = RofiMenu {
+            theme: cli.theme.clone(),
+        };
+        AniCli {
+            menu,
+            use_icons: true,
+        }
+        .run(cli.query)
+    } else {
+        AniCli {
+            menu: TerminalMenu,
+            use_icons: false,
+        }
+        .run(cli.query)
+    }
 }

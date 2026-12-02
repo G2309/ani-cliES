@@ -107,7 +107,7 @@ video[1] = '<iframe src="https://jkanime.net/jkplayer/def"';"#;
 
 #[test]
 fn parse_embedded_servers_numbers_duplicates() {
-    let html = r#"video[0] = '<iframe src="https://jkanime.net/jkplayer/abc"';
+    let html = r#"video[0] = '<iframe src="https://jkanime.net/jkplayer/abc"></iframe>';
 <a class="servers btn-show" data-id="0">Desu</a>
 <a class="servers btn-show" data-id="0">Desu</a>
 <a class="servers btn-show" data-id="9">Magi</a>"#;
@@ -149,7 +149,7 @@ fn parse_remote_servers_decodes_base64_and_skips_bad_entries() {
 
 #[test]
 fn parse_servers_combines_both_sources() {
-    let html = r#"video[0] = '<iframe src="https://jkanime.net/jkplayer/abc"';
+    let html = r#"video[0] = '<iframe src="https://jkanime.net/jkplayer/abc"></iframe>';
 <a class="servers btn-show" data-id="0">Desu</a>
 var servers = [{"server":"Mp4upload","remote":"aHR0cHM6Ly9leGFtcGxlLmNvbS92Lm1wNA=="}];"#;
     assert_eq!(parse_servers(html).len(), 2);
