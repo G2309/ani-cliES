@@ -1,5 +1,5 @@
 {
-  description = "anicli-es - CLI para ver anime en español";
+  description = "anicli-es - CLI para ver anime en español (Rust)";
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
@@ -7,27 +7,19 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
-      
-      python = pkgs.python3.withPackages (ps: [
-        ps.beautifulsoup4
-        ps.requests
-        ps.simple-term-menu
-      ]);
-      
-      anicli-es = pkgs.stdenv.mkDerivation {
+
+      anicli-es = pkgs.rustPlatform.buildRustPackage {
         pname = "anicli-es";
-        version = "1.5.0";
+        version = "2.0.0";
         src = ./.;
-        
+
+        cargoLock.lockFile = ./Cargo.lock;
+
         nativeBuildInputs = [ pkgs.makeWrapper ];
-        
-        installPhase = ''
-          mkdir -p $out/bin
-          cp anicli-es $out/bin/anicli-es
-          chmod +x $out/bin/anicli-es
-          
+
+        postInstall = ''
           wrapProgram $out/bin/anicli-es \
-            --prefix PATH : ${pkgs.lib.makeBinPath [ python pkgs.mpv pkgs.yt-dlp ]}
+            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.mpv pkgs.yt-dlp ]}
         '';
       };
     in
@@ -36,12 +28,17 @@
         default = anicli-es;
         anicli-es = anicli-es;
       };
-      
+
       devShells.${system}.default = pkgs.mkShell {
         buildInputs = [
-          python
+          pkgs.cargo
+          pkgs.rustc
+          pkgs.clippy
+          pkgs.rustfmt
           pkgs.mpv
           pkgs.yt-dlp
+          pkgs.rofi
+          pkgs.libnotify
         ];
       };
     };
